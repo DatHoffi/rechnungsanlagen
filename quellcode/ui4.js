@@ -342,7 +342,7 @@ function drawNote(g){
   const t=g.note,x=g.noteLine;x.hidden=!t;x.title=t;x.textContent=t?(own.has(g.key)?'Vermerk: ':cur.a.noteTpl?'Vermerk aus der Vorlage: ':'Vermerk für alle PDFs: ')+t.replace(/\n/g,' '):'';
   const b=g.noteBtn;b.className=t?'sb on':'sb';b.firstChild.firstChild.setAttribute('href',t?'#i-edit':'#i-add');b.lastChild.textContent=t?'Vermerk ändern':'Vermerk hinzufügen';b.setAttribute('aria-label',(t?'Vermerk ändern für ':'Vermerk hinzufügen für ')+g.name);
 }
-function closeNote(g,focus){if(!g.editor)return;g.editor.parentNode.removeChild(g.editor);g.editor=null;g.noteBtn.setAttribute('aria-expanded',false);if(focus)g.noteBtn.focus()}
+function closeNote(g,focus){if(!g.editor)return;g.editor.parentNode.removeChild(g.editor);g.editor=null;g.noteBtn.setAttribute('aria-expanded',false);if(focus)g.dots.focus()}
 function openNote(g,i,tr){
   if(g.editor)return closeNote(g,true);
   const all=cur.a.note,src=cur.a.noteTpl?'aus der Vorlage':'für alle PDFs',row=el('tr','memo'),td=el('td'),box=el('div','mbox'),l=el('label','lab',`Vermerk für ${names()[i]}.pdf`),t=el('textarea'),info=el('p','tiny'),bad=el('p','tiny bad'),acts=el('div','acts');
@@ -359,6 +359,29 @@ function openNote(g,i,tr){
 }
 // noch offene Felder übernehmen, damit beim Speichern kein getippter Text fehlt
 function flush(){items.forEach(g=>{if(g.editor)g.commit()})}
+/* ---------- Drei-Punkte-Knopf je PDF ---------- */
+// Offen ist höchstens ein Menü. pin: angeklickt, bleibt offen, auch wenn die Maus weggeht
+let menu=null,leave=0;
+function shut(){clearTimeout(leave);if(!menu)return;const m=menu,inside=m.pop.contains(document.activeElement);menu=null;m.pop.hidden=true;m.dots.setAttribute('aria-expanded',false);if(inside)m.dots.focus({preventScroll:true})}
+// fest am Fenster ausgerichtet, sonst schneidet der seitliche Rollbereich der Tabelle das Menü ab
+function place(){if(!menu)return;const r=menu.box.getBoundingClientRect(),p=menu.pop,w=p.offsetWidth,h=p.offsetHeight,W=document.documentElement.clientWidth,H=innerHeight;
+  if(r.bottom<0||r.top>H)return shut();
+  p.style.left=(r.right+w<=W?r.right:Math.max(0,r.left-w))+'px';p.style.top=Math.max(4,Math.min(r.top-8,H-h-4))+'px'}
+function open(m,pin){clearTimeout(leave);if(menu!==m){shut();menu=m;m.pin=false;m.pop.hidden=false;m.dots.setAttribute('aria-expanded',true);place()}if(pin)m.pin=true}
+function actions(g,i,...k){
+  const box=el('div','menu'),pop=el('div','pop'),dots=put(btn('sb dots','',e=>{if(menu===m&&m.pin)return shut();open(m,true);if(!e.detail)k[0].focus()},'Aktionen für '+g.name),icon('#i-dots')),m={box,pop,dots,pin:false};
+  pop.id='m'+i;pop.hidden=true;dots.setAttribute('aria-expanded',false);dots.setAttribute('aria-controls',pop.id);g.dots=dots;
+  box.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch')open(m)});
+  box.addEventListener('pointerleave',e=>{if(e.pointerType==='touch'||menu!==m||m.pin)return;clearTimeout(leave);leave=setTimeout(()=>{if(menu===m&&!m.pin&&!pop.contains(document.activeElement))shut()},200)});
+  box.addEventListener('focusout',e=>{if(menu===m&&e.relatedTarget&&!box.contains(e.relatedTarget))shut()});
+  box.addEventListener('keydown',e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;
+    if(e.key==='Escape'&&menu===m){e.stopPropagation();shut()}
+    else if(d){e.preventDefault();open(m,true);const n=k.indexOf(document.activeElement);k[n<0?(d>0?0:k.length-1):(n+d+k.length)%k.length].focus()}});
+  pop.addEventListener('click',e=>{if(k.some(x=>x.contains(e.target)))shut()});
+  return put(box,dots,put(pop,put(el('div','acts'),...k)))}
+addEventListener('pointerdown',e=>{if(menu&&!menu.box.contains(e.target))shut()});
+addEventListener('keydown',e=>{if(e.key==='Escape')shut()});
+addEventListener('scroll',place,{passive:true,capture:true});addEventListener('resize',place);
 /* ---------- PDFs erstellen ---------- */
 async function create(){
   if(cur.each&&!cur.tplOnly){const t=asTpl(cur.book,cur.si,cur.hi,cur.cfg,'x'),miss=[];
@@ -419,7 +442,7 @@ function refresh(){
     g.hint.textContent=t;g.hint.className='hint '+c;g.reset.hidden=!changed});
 }
 function render(a,out,name){
-  items=out;zipName=cur.zip+'_PDFs.zip';
+  shut();items=out;zipName=cur.zip+'_PDFs.zip';
   $('headline').textContent=out.length===1?'1 PDF ist fertig':`${out.length} PDFs sind fertig`;
   $('source').textContent=cur.multi?`${name} · ${a.count} Positionen`:`${name} · Blatt „${a.sheet}“ · ${a.count} Positionen`;$('each').hidden=out.length<2;
   const c=$('check'),nf=cur.multi||cur.sec||cur.each?a.check.files:0;c.className='check '+a.check.state;
@@ -445,8 +468,8 @@ function render(a,out,name){
     put(f,box,g.hint,g.reset,el('span','hint lay',(g.info.quer?'Querformat':'Hochformat')+(gone.length?` · ausgeblendet: ${gone.join(', ')}`:'')),g.noteLine=el('span','hint nt'));
     const d=el('td','act');put(tr,f,d,el('td','com',g.name),...(a.onlyGroup?[]:[el('td','proj',g.project||'–')]),el('td','n',g.rows.length));
     for(const k of a.sumCols)tr.appendChild(el('td','n',g.sums[k]==null?'–':fmtSum(a,k,g.sums[k])));
-    const v=put(el('a','sb'),icon('#i-eye'),el('span','','Ansehen')),s=sb('sav','Speichern',()=>{flush();if(!sure())return;save(g.pdf,'application/pdf',names()[i]+'.pdf');issued([g])},'PDF für '+g.name+' speichern');v.href=url(g.pdf,'application/pdf');v.target='_blank';v.rel='noopener';v.setAttribute('aria-label','PDF für '+g.name+' ansehen');
-    g.view=v;v.addEventListener('click',flush);g.noteBtn=sb('add','',()=>openNote(g,i,tr));g.noteBtn.setAttribute('aria-expanded',false);drawNote(g);put(d,put(el('div','acts'),v,s,g.noteBtn));return tr}));
+    const v=put(el('a','sb'),icon('#i-eye'),el('span','','Ansehen')),s=sb('sav','Diese PDF speichern',()=>{flush();if(!sure())return;save(g.pdf,'application/pdf',names()[i]+'.pdf');issued([g])},'PDF für '+g.name+' speichern');v.href=url(g.pdf,'application/pdf');v.target='_blank';v.rel='noopener';v.setAttribute('aria-label','PDF für '+g.name+' ansehen');
+    g.view=v;v.addEventListener('click',flush);g.noteBtn=sb('add','',()=>openNote(g,i,tr));g.noteBtn.setAttribute('aria-expanded',false);drawNote(g);put(d,actions(g,i,v,s,g.noteBtn));return tr}));
   const ft=el('tr');put(ft,el('td','','Alle'),el('td'),el('td'),...(a.onlyGroup?[]:[el('td')]),el('td','n',out.reduce((s,g)=>s+g.rows.length,0)),...a.sumCols.map(i=>el('td','n',fmtSum(a,i,a.total[i]))));fill($('tf'),ft);
   const nz=a.zero?0:out.filter(g=>a.sumCols.some(i=>g.sums[i]===0&&!g.info.gone.includes(a.label(i)))).length;$('zinfo').hidden=!nz;$('zinfo').textContent=nz?`In ${nz===1?'1 PDF':nz+' PDFs'} ergeben einzelne Summen 0. Sie werden dort nicht gedruckt. Ändern kannst du das unter „Einstellungen ändern“ in den Experten-Einstellungen bei „Spalten“.`:'';
   refresh();
@@ -470,7 +493,8 @@ addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e
 /* ---------- Magnet-Knöpfe: der nächste Knopf kommt der Maus ein wenig entgegen ---------- */
 const MAG=.1,REACH=20,calm=matchMedia('(prefers-reduced-motion:reduce)');let mag=null,mX=-1e4,mY=-1e4;
 function magnet(){let best=null,bd=REACH,dx=0,dy=0;
-  if(!calm.matches)document.querySelectorAll('.btn,.sb').forEach(b=>{if(b.disabled||!b.getClientRects().length)return;const r=b.getBoundingClientRect(),t=getComputedStyle(b).transform,m=t&&t!=='none'?t.slice(7,-1).split(','):0,x=r.left-(m?+m[4]:0),y=r.top-(m?+m[5]:0),d=Math.hypot(Math.max(x-mX,0,mX-x-r.width),Math.max(y-mY,0,mY-y-r.height));
+  const top=menu&&menu.pop.contains(document.elementFromPoint(mX,mY))?menu.pop:document; // das offene Menü liegt über anderen Knöpfen
+  if(!calm.matches)top.querySelectorAll('.btn,.sb').forEach(b=>{if(b.disabled||!b.getClientRects().length)return;const r=b.getBoundingClientRect(),t=getComputedStyle(b).transform,m=t&&t!=='none'?t.slice(7,-1).split(','):0,x=r.left-(m?+m[4]:0),y=r.top-(m?+m[5]:0),d=Math.hypot(Math.max(x-mX,0,mX-x-r.width),Math.max(y-mY,0,mY-y-r.height));
     if(d<=bd){bd=d;best=b;dx=mX-x-r.width/2;dy=mY-y-r.height/2}});
   if(mag&&mag!==best){mag.style.transform='';mag.classList.remove('mg')}mag=best;
   if(best){best.style.transform='translate('+(dx*MAG).toFixed(1)+'px,'+(dy*MAG).toFixed(1)+'px)';best.classList.add('mg')}}

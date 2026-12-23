@@ -27,6 +27,6 @@ const PORT={chromium:8160,firefox:8161,webkit:8162}[process.argv[3]];
  await run(weak);ok('„Total“ passend: übersprungen, unpassend: Position mit Hinweis',/3 Positionen/.test(await T('#source'))&&/sieht nach einer Summe aus/.test(await T('#warn')),await T('#source')+await T('#warn'));
  await run(diff);ok('ausgeblendete Zeile gemeldet',/1 ausgeblendete Zeile ist in den PDFs enthalten \(Zeile 4\)/.test(await T('#warn')),await T('#warn'));
  ok('Abweichung angezeigt',/weichen/.test(await T('#check')),await T('#check'));
- const before=loads;await p.click('#zip');await p.click('#each');await p.click('#tb .acts button >> nth=0');await p.waitForTimeout(700);ok('abgelehnt: nichts gespeichert, 3 Rückfragen',loads===before&&asked===3,loads-before+'/'+asked);
- answer=true;z=await zip();ok('bestätigt: ZIP da',!!z['_Übersicht.csv'],Object.keys(z));await p.click('#tb .acts button >> nth=0');await p.waitForTimeout(500);ok('danach keine weitere Frage',asked===4,asked);
+ const before=loads;await p.click('#zip');await p.click('#each');await p.hover('#tb .dots >> nth=0');await p.click('#tb .acts button >> nth=0');await p.waitForTimeout(700);ok('abgelehnt: nichts gespeichert, 3 Rückfragen',loads===before&&asked===3,loads-before+'/'+asked);
+ answer=true;z=await zip();ok('bestätigt: ZIP da',!!z['_Übersicht.csv'],Object.keys(z));await p.hover('#tb .dots >> nth=0');await p.click('#tb .acts button >> nth=0');await p.waitForTimeout(500);ok('danach keine weitere Frage',asked===4,asked);
  ok('keine Fehler',!er.length,er.join());await b.close();srv.close();console.log('FEHLER',bad)})().catch(e=>{console.error(e);process.exit(1)});
