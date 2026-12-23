@@ -1,0 +1,32 @@
+// Zwischensummen, ausgeblendete Zeilen, Rückfrage, Übersicht im ZIP  node t26.js <html> <browser>
+const pw=require('playwright-core'),fs=require('fs');const {unzipSync,zipSync,strToU8,strFromU8}=require('fflate');
+const L=i=>String.fromCharCode(65+i);
+const cell=(r,c,v)=>v===''?'':typeof v==='number'?`<c r="${L(c)}${r}"><v>${v}</v></c>`:`<c r="${L(c)}${r}" t="inlineStr"><is><t>${v}</t></is></c>`;
+const mk=(name,rows,hidden=[])=>({name,mimeType:'application/octet-stream',buffer:Buffer.from(zipSync({'xl/workbook.xml':strToU8('<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="T" sheetId="1" r:id="r1"/></sheets></workbook>'),'xl/_rels/workbook.xml.rels':strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="x/worksheet" Target="worksheets/s.xml"/></Relationships>'),'xl/worksheets/s.xml':strToU8('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'+rows.map((r,i)=>`<row r="${i+1}"${hidden.includes(i+1)?' hidden="1"':''}>${r.map((v,c)=>cell(i+1,c,v)).join('')}</row>`).join('')+'</sheetData></worksheet>')}))});
+const H=['Kommission','Kolli-Nr.','Beschreibung','Menge','Betrag EUR'];
+const sub=mk('sub.xlsx',[H,['K-1',1,'Kiste',1,100],['K-1',2,'Kiste',1,50],['K-1','','Zwischensumme',2,150],['K-2',3,'Kiste',1,200],['K-2','','Summe K-2',1,200],['Summe K-2','','',1,200],['','','Gesamtsumme',3,350]]);
+// "Total" allein neben der Kommission: nur dann eine Summe, wenn die Zahlen passen
+const weak=mk('weak.xlsx',[H,['K-1',1,'Kiste',1,100],['K-1','','Total',1,100],['K-2',2,'Total',1,70],['K-2',3,'Kiste',1,30]]);
+const diff=mk('diff.xlsx',[H,['K-1',1,'Kiste',1,100],['K-2',2,'=1+1',1,50],['K-1',9,'Kiste',1,999],['','','Gesamtsumme',3,500]],[4]);
+const text=async u8=>{const pdf=await import('pdfjs-dist/legacy/build/pdf.mjs');const d=await pdf.getDocument({data:new Uint8Array(u8),verbosity:0}).promise;let t='';for(let i=1;i<=d.numPages;i++)t+=(await(await d.getPage(i)).getTextContent()).items.map(x=>x.str).join(' ')+' ';return t};
+const PORT={chromium:8160,firefox:8161,webkit:8162}[process.argv[3]];
+(async()=>{let bad=0;const ok=(n,c,x)=>{if(!c)bad++;console.log((c?'  ok   ':'  FEHL ')+n+(c?'':'  -> '+String(x).slice(0,400)))};
+ const srv=require('http').createServer((q,r)=>{r.setHeader('Content-Type','text/html; charset=utf-8');r.end(fs.readFileSync(process.argv[2]))}).listen(PORT);
+ const n=process.argv[3],b=await pw[n].launch(n==='chromium'?{channel:'msedge'}:{}),c=await b.newContext({viewport:{width:1300,height:900},acceptDownloads:true}),p=await c.newPage(),er=[];p.on('pageerror',e=>er.push(e.stack));p.setDefaultTimeout(9000);
+ let asked=0,answer=false,loads=0;p.on('dialog',d=>{asked++;answer?d.accept():d.dismiss()});p.on('download',()=>loads++);
+ await p.goto('http://localhost:'+PORT+'/');const T=s=>p.textContent(s);
+ const run=async f=>{if(await p.isVisible('#result')){await p.click('#home')}await p.setInputFiles('#file',f);await p.waitForFunction(()=>document.getElementById('busy').hidden&&document.getElementById('start').hidden);await p.waitForTimeout(100);if(await p.isVisible('#chnew'))await p.click('#chnew');await p.click('#go');await p.waitForSelector('#result:not([hidden])')};
+ const zip=async()=>{const[d]=await Promise.all([p.waitForEvent('download'),p.click('#zip')]);return unzipSync(fs.readFileSync(await d.path()))};
+ await run(sub);ok('Zwischensummen: 2 PDFs, 3 Positionen',/2 PDFs/.test(await T('#headline'))&&/3 Positionen/.test(await T('#source')),await T('#headline')+await T('#source'));
+ ok('Summen stimmen, keine Hinweise',/Summen geprüft/.test(await T('#check'))&&!await p.isVisible('#warn'),await T('#check')+await T('#warn'));
+ ok('Menge ohne Nachkommastellen',/^Alle33350,00$/.test(await T('#tf')),await T('#tf'));
+ let z=await zip();ok('keine Rückfrage ohne Abweichung',asked===0,asked);
+ const t=await text(z['K-1.pdf']);ok('PDF: 150,00, keine Zwischensummenzeile',/150,00/.test(t)&&!/300,00|Zwischensumme/.test(t)&&!/2,00/.test(t),t);
+ const csv=strFromU8(z['_Übersicht.csv']||new Uint8Array()),bytes=z['_Übersicht.csv']||[];
+ ok('Übersicht im ZIP',bytes[0]===0xEF&&/Dateiname;Kommission;Positionen;Menge;Betrag EUR[^;\r]*;Erledigt\r\nK-1\.pdf;K-1;2;2;150,00;\r\nK-2\.pdf;K-2;1;1;200,00;\r\nAlle;;3;3;350,00;/.test(csv),csv);
+ await run(weak);ok('„Total“ passend: übersprungen, unpassend: Position mit Hinweis',/3 Positionen/.test(await T('#source'))&&/sieht nach einer Summe aus/.test(await T('#warn')),await T('#source')+await T('#warn'));
+ await run(diff);ok('ausgeblendete Zeile gemeldet',/1 ausgeblendete Zeile ist in den PDFs enthalten \(Zeile 4\)/.test(await T('#warn')),await T('#warn'));
+ ok('Abweichung angezeigt',/weichen/.test(await T('#check')),await T('#check'));
+ const before=loads;await p.click('#zip');await p.click('#each');await p.click('#tb .acts button >> nth=0');await p.waitForTimeout(700);ok('abgelehnt: nichts gespeichert, 3 Rückfragen',loads===before&&asked===3,loads-before+'/'+asked);
+ answer=true;z=await zip();ok('bestätigt: ZIP da',!!z['_Übersicht.csv'],Object.keys(z));await p.click('#tb .acts button >> nth=0');await p.waitForTimeout(500);ok('danach keine weitere Frage',asked===4,asked);
+ ok('keine Fehler',!er.length,er.join());await b.close();srv.close();console.log('FEHLER',bad)})().catch(e=>{console.error(e);process.exit(1)});
