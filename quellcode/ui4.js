@@ -444,7 +444,7 @@ function refresh(){
 function render(a,out,name){
   shut();items=out;zipName=cur.zip+'_PDFs.zip';
   $('headline').textContent=out.length===1?'1 PDF ist fertig':`${out.length} PDFs sind fertig`;
-  $('source').textContent=cur.multi?`${name} · ${a.count} Positionen`:`${name} · Blatt „${a.sheet}“ · ${a.count} Positionen`;$('each').hidden=out.length<2;
+  $('source').textContent=cur.multi||!a.sheet?`${name} · ${a.count} Positionen`:`${name} · Blatt „${a.sheet}“ · ${a.count} Positionen`;$('each').hidden=out.length<2;
   const c=$('check'),nf=cur.multi||cur.sec||cur.each?a.check.files:0;c.className='check '+a.check.state;
   c.textContent=nf&&a.check.state==='ok'?(a.check.part?`Die Dateien waren teilweise gefiltert gespeichert. Die sichtbaren Zeilen ergeben die Summenzeilen. Die ausgeblendeten Zeilen sind trotzdem in den PDFs enthalten.`:a.check.without.length?'Summen geprüft: Sie stimmen mit den Summenzeilen der Dateien überein, die eine haben.':`Summen geprüft: Alle PDFs zusammen ergeben die Summenzeilen der ${nf} Dateien.`)
     :a.check.state==='ok'&&a.check.part?`Die Datei war gefiltert gespeichert. Die sichtbaren Zeilen ergeben die Summenzeile (Zeile ${a.check.row}). Die ausgeblendeten Zeilen sind trotzdem in den PDFs enthalten.`
