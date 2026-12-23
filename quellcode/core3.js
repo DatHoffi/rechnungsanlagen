@@ -274,6 +274,17 @@ export function cleanTemplate(t){
   return{v:1,name:clean(S(t.name,60)),sheet:S(t.sheet),group:S(t.group),sep:['_','-',' ',' - ',''].includes(t.sep)?t.sep:'_',top:t.top!==false,zero:t.zero===true,title:S(t.title,80),pick:okPick(t.pick),fill:t.fill===true,hideBy:t.hideBy==='file'?'file':'pdf',paper:['auto','hoch'].includes(t.paper)?t.paper:'quer',note:cleanNote(t.note),syn,parts,cols};
 }
 /* ---------- Auswertung ---------- */
+/* Kopfdaten über der Tabelle, Zeile für Zeile wie in der Excel. Werte einer Bezeichnung stehen dort mal in B, mal in C oder D:
+   Spalten, die nie in derselben Zeile belegt sind, kommen deshalb an dieselbe Stelle (Platz k). Die erste Spalte und
+   Spalten mit Bezeichnungen („Projekt:“) behalten ihren eigenen Platz. labels: Plätze, die Bezeichnungen enthalten */
+function topBlock(rows,text){
+  const R=rows.map(r=>r.cells.map((c,i)=>({i,t:c&&typeof c.v!=='object'?text(c):''})).filter(c=>c.t)).filter(r=>r.length);
+  const isLab=i=>R.some(r=>r.some(c=>c.i===i&&/:$/.test(c.t))),both=(i,j)=>R.some(r=>r.some(c=>c.i===i)&&r.some(c=>c.i===j));
+  const slots=[];
+  Array.from(new Set([].concat(...R.map(r=>r.map(c=>c.i))))).sort((a,b)=>a-b).forEach(i=>{const l=slots[slots.length-1];
+    if(slots.length>1&&!isLab(i)&&!l.some(j=>isLab(j)||both(i,j)))l.push(i);else slots.push([i])});
+  return{rows:R.map(r=>r.map(c=>({k:slots.findIndex(s=>s.includes(c.i)),t:c.t}))),n:slots.length,labels:slots.map(s=>s.some(isLab))};
+}
 export function analyse(book,si,hi,cfg,info){
   const rows=book.rows(si),cols=columns(book,si,hi),sheet=book.sheets[si],at=k=>cols.find(c=>c.k===k);
   const G=at(cfg.group);if(!G)throw new Error('Bitte wähle die Spalte, nach der aufgeteilt werden soll.');
@@ -361,8 +372,7 @@ export function analyse(book,si,hi,cfg,info){
   // Spalten ohne Währung, in denen nur ganze Zahlen stehen, bekommen auch in der Summe keine Nachkommastellen
   const int=[];// nur bei Stückzahlen, damit Geldbeträge immer mit Cent erscheinen
   for(const i of sumCols)int[i]=!cur[i]&&/menge|anzahl|quantity|\bqty\b|st(ü|ue)ck|\bstk\b|pieces|colli|kolli|kisten|paletten/i.test(label(i))&&!/betrag|preis|eur|€|wert|kosten/i.test(label(i))&&opt((cols.find(c=>c.i===i)||{}).k).fmt!=='num'&&data.every(r=>{const c=r.cells[i];if(!c)return true;const x=toNum(c.v);return isNaN(x)||Number.isInteger(x)&&!(c.fmt&&c.fmt.dec2)});
-  const top=[];if(cfg.top)for(const r of rows.slice(0,hi))r.cells.forEach((c,i)=>{if(!c||typeof c.v==='object')return;let t=top.find(x=>x.i===i);if(!t)top.push(t={i,lines:[]});t.lines.push(fmtCell(c,'',false,book.d1904))});
-  top.sort((a,b)=>a.i-b.i);
+  const top=cfg.top?topBlock(rows.slice(0,hi),c=>fmtCell(c,'',false,book.d1904)):{rows:[],n:0,labels:[]};
   const own=cfg.top?book.logo(sheet):null;
   const every=[].concat(...list.map(g=>g.rows)),hide=cols.map(c=>[c.i,opt(c.k).hide]).filter(x=>show.includes(x[0])&&(x[1]==='empty'||x[1]==='zero'));
   const firstSum=[...sums.values()].find(o=>o.lab>=0);
@@ -414,6 +424,25 @@ function fit(p,use){
   {const extra=(use-S(w))/n;if(extra>0)w=w.map(x=>x+extra)}
   return{fs,w};
 }
+/* Kopfdaten zwischen x0 und x1 anordnen: Textzeilen mit Lage (x), Zeilennummer (j) und Schriftgröße (fs) */
+function placeTop(doc,top,x0,x1){
+  const gap=12,n=top.n,big=[].concat(...top.rows).find(c=>c.k===0);if(!n)return[];doc.setFont('A','bold');
+  const fs=c=>c===big?13:8.5,wide=c=>{doc.setFontSize(fs(c));return doc.getTextWidth(c.t)+0.5};
+  // need: Breite, die bis zum nächsten Platz frei sein muss. last: Text ohne rechten Nachbarn, er darf bis zum Rand laufen
+  const need=Array(n).fill(0),last=Array(n).fill(0);
+  top.rows.forEach(r=>r.forEach((c,q)=>{const w=wide(c);if(q<r.length-1||top.labels[c.k]&&/:$/.test(c.t)&&c.k<n-1)need[c.k]=Math.max(need[c.k],w);if(q===r.length-1)last[c.k]=Math.max(last[c.k],w)}));
+  // Werte direkt hinter ihre Bezeichnung, sonst gleichmäßig verteilt. Reicht der Platz nicht, rückt alles nach links
+  const place=m=>{const p=[x0];
+    for(let k=1;k<n;k++){const min=p[k-1]+Math.min(m,need[k-1])+gap;p[k]=top.labels[k-1]?min:Math.max(min,x0+(x1-x0)*k/n+(k===n-1?40:0))}
+    for(let k=n-1;k>=0;k--)p[k]=Math.min(p[k],x1-Math.min(m,last[k]),k<n-1?p[k+1]-gap-Math.min(m,need[k]):x1);
+    return p};
+  let m=x1-x0,p=place(m);while(p[0]<x0-0.1&&m>30)p=place(m-=4);
+  const d=x0-p[0];if(d>0)p=p.map(x=>x+d);
+  const out=[];let j=0;
+  top.rows.forEach(r=>{let h=1;r.forEach((c,q)=>{const x=p[c.k],f=fs(c),room=(q<r.length-1?p[r[q+1].k]-gap:x1)-x;doc.setFontSize(f);
+    const L=wide(c)<=room+0.6?[c.t]:doc.splitTextToSize(c.t,Math.max(30,room));L.forEach((l,z)=>out.push({l,x,j:j+z,fs:f}));h=Math.max(h,L.length)});j+=h});
+  return out;
+}
 export const makePdf=(full,g0,note)=>makeDoc([{full,g0}],note);
 /* parts: eine oder mehrere Tabellen untereinander, jede mit eigener Überschrift (title) und Summe. note: Vermerk am Ende */
 export function makeDoc(parts,note){
@@ -425,21 +454,18 @@ export function makeDoc(parts,note){
   doc.setProperties({title:`${g.name} – Rechnungsanlage`,subject:g.project});
   const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),use=W-2*mx;
   parts[0].g0.info={quer,gone:[].concat(...P.map(p=>p.gone))};
-  const gap=a.top.length>1?0:1,head=a.top.length||a.logo;doc.setFont('A','bold');
-  const ax=a.logo?mx+116:mx,topW=k=>(W-mx-ax)/a.top.length-(gap?0:8)-(k===a.top.length-1&&k>0?40:0);
-  const tops=a.top.map((t,k)=>({lines:[].concat(...t.lines.map((l,j)=>{doc.setFontSize(k===0&&j===0?13:8.5);return k===0&&j===0&&doc.getTextWidth(l)<=W-mx-ax&&a.top.every((u,q)=>q===0||!u.lines[0])?[l]:doc.splitTextToSize(l,Math.max(60,topW(k)))}))}));
-  const most=Math.max(0,...tops.map(t=>t.lines.length)),maxL=18;if(most>maxL){tops.forEach(t=>{t.lines=t.lines.slice(0,maxL)});P[0].full.topCut=true}
+  const head=a.top.n||a.logo;let logo=null;
+  if(a.logo)try{const p=doc.getImageProperties(a.logo.data),k=Math.min(90/p.width,46/p.height);logo={w:p.width*k,h:p.height*k}}catch(e){}
+  const tops=placeTop(doc,a.top,logo?mx+logo.w+26:mx,W-mx);
+  const most=tops.reduce((m,t)=>Math.max(m,t.j+1),0),maxL=18;if(most>maxL)P[0].full.topCut=true;
   const headY=head?Math.max(92,42+Math.min(most,maxL)*11.5+10):30,topY=headY+(a.title?24:0);
   const drawn=new Set();
   const header=()=>{
     const pg=doc.internal.getCurrentPageInfo().pageNumber;if(drawn.has(pg))return;drawn.add(pg);
-    let x=mx;
-    if(a.logo)try{const p=doc.getImageProperties(a.logo.data);const k=Math.min(90/p.width,46/p.height);doc.addImage(a.logo.data,a.logo.type,mx,28,p.width*k,p.height*k,'logo');x=mx+p.width*k+26}catch(e){}
+    if(logo)try{doc.addImage(a.logo.data,a.logo.type,mx,28,logo.w,logo.h,'logo')}catch(e){}
     doc.setTextColor(0);
     if(a.title){doc.setFont('A','bold');doc.setFontSize(13);doc.text(doc.splitTextToSize(a.title+' '+g.name,use)[0],mx,headY+8)}
-    tops.forEach((t,k)=>{
-      const X=k===0?x:x+(W-mx-x)*k/a.top.length+(k===a.top.length-1?40:0);
-      doc.setFont('A','bold');t.lines.forEach((l,j)=>{doc.setFontSize(k===0&&j===0?13:8.5);doc.text(l,X,42+j*11.5)})});
+    doc.setFont('A','bold');tops.forEach(t=>{if(t.j<maxL){doc.setFontSize(t.fs);doc.text(t.l,t.x,42+t.j*11.5)}});
   };
   const room=h=>{if(y+h>H-34){doc.addPage();y=topY}header()};
   let y=topY;
