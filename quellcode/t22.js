@@ -5,7 +5,7 @@ const text=async u8=>{const pdf=await import('pdfjs-dist/legacy/build/pdf.mjs');
 const n=process.argv[3],PORT={chromium:8150,firefox:8151,webkit:8152}[n];
 (async()=>{fs.mkdirSync('o22',{recursive:true});let bad=0;const ok=(t,c,x)=>{if(!c)bad++;console.log((c?'  ok   ':'  FEHL ')+t+(c?'':'  -> '+String(x).slice(0,400)))};
  const srv=require('http').createServer((q,r)=>{r.setHeader('Content-Type','text/html; charset=utf-8');r.end(fs.readFileSync(process.argv[2]))}).listen(PORT);
- const b=await pw[n].launch(n==='chromium'?{channel:'msedge'}:{}),c=await b.newContext({viewport:{width:1366,height:850},acceptDownloads:true}),p=await c.newPage(),er=[];p.on('pageerror',e=>er.push(e.stack));p.setDefaultTimeout(9000);
+ const b=await pw[n].launch(n==='chromium'?(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'msedge'}):{}),c=await b.newContext({viewport:{width:1366,height:850},acceptDownloads:true}),p=await c.newPage(),er=[];p.on('pageerror',e=>er.push(e.stack));p.setDefaultTimeout(9000);
  const T=s=>p.textContent(s),vis=s=>p.isVisible(s),shot=x=>p.screenshot({path:`o22/${n}_${x}.png`,fullPage:true}),done=()=>p.waitForSelector('#result:not([hidden])');
  const up=async f=>{await p.setInputFiles('#file',f);await p.waitForFunction(()=>document.getElementById('busy').hidden&&document.getElementById('start').hidden);await p.waitForTimeout(80)};
  const zip=async()=>{const[d]=await Promise.all([p.waitForEvent('download'),p.click('#zip')]);return unzipSync(fs.readFileSync(await d.path()))};

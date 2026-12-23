@@ -12,7 +12,7 @@ const text=async u8=>{const pdf=await import('pdfjs-dist/legacy/build/pdf.mjs');
 const PORT={chromium:8160,firefox:8161,webkit:8162}[process.argv[3]];
 (async()=>{let bad=0;const ok=(n,c,x)=>{if(!c)bad++;console.log((c?'  ok   ':'  FEHL ')+n+(c?'':'  -> '+String(x).slice(0,400)))};
  const srv=require('http').createServer((q,r)=>{r.setHeader('Content-Type','text/html; charset=utf-8');r.end(fs.readFileSync(process.argv[2]))}).listen(PORT);
- const n=process.argv[3],b=await pw[n].launch(n==='chromium'?{channel:'msedge'}:{}),c=await b.newContext({viewport:{width:1300,height:900},acceptDownloads:true}),p=await c.newPage(),er=[];p.on('pageerror',e=>er.push(e.stack));p.setDefaultTimeout(9000);
+ const n=process.argv[3],b=await pw[n].launch(n==='chromium'?(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'msedge'}):{}),c=await b.newContext({viewport:{width:1300,height:900},acceptDownloads:true}),p=await c.newPage(),er=[];p.on('pageerror',e=>er.push(e.stack));p.setDefaultTimeout(9000);
  let asked=0,answer=false,loads=0;p.on('dialog',d=>{asked++;answer?d.accept():d.dismiss()});p.on('download',()=>loads++);
  await p.goto('http://localhost:'+PORT+'/');const T=s=>p.textContent(s);
  const run=async f=>{if(await p.isVisible('#result')){await p.click('#home')}await p.setInputFiles('#file',f);await p.waitForFunction(()=>document.getElementById('busy').hidden&&document.getElementById('start').hidden);await p.waitForTimeout(100);if(await p.isVisible('#chnew'))await p.click('#chnew');await p.click('#go');await p.waitForSelector('#result:not([hidden])')};

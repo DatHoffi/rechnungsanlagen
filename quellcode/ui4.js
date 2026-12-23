@@ -1,4 +1,4 @@
-import {learnPick,describePick,toTemplate as asTpl,makeDoc,likeness,merge,needed,sameCol,readBook,guess,headOf,suggest,columns,match,applyTemplate,toTemplate,analyse,makePdf,makeZip,fmtSum,fmtCell,safeName,finalNames} from './core3.js';
+import {learnPick,describePick,toTemplate as asTpl,makeDoc,likeness,merge,needed,sameCol,readBook,guess,headOf,suggest,columns,match,applyTemplate,toTemplate,analyse,makePdf,makeZip,cleanNote,unprintable,fmtSum,fmtCell,safeName,finalNames} from './core3.js';
 import * as store from './store4.js';
 const at=function(i){i=Math.trunc(i)||0;return this[i<0?this.length+i:i]};for(const P of[Array.prototype,Uint8Array.prototype.__proto__,String.prototype])if(!P.at)Object.defineProperty(P,'at',{value:at,configurable:true,writable:true});
 const $=id=>document.getElementById(id);
@@ -61,7 +61,7 @@ async function loadTemplates(f){
 let pile=[];
 async function handle(list){
   const fs=Array.from(list||[]);if(!fs.length)return;if(fs.length===1&&/\.json$/i.test(fs[0].name))return loadTemplates(fs[0]);
-  const add=view==='files',my=++run;if(!add)pile=[];const many=add||fs.length>1,bad=[];
+  const add=view==='files',my=++run;if(!add){pile=[];own.clear()}const many=add||fs.length>1,bad=[];
   urls.forEach(u=>URL.revokeObjectURL(u));urls=[];making=false;msg('error');msg('libmsg');msg('fresh');
   $('busyh').textContent=fs.length>1?'Dateien werden gelesen':'Datei wird gelesen';show('busy');$('bar').style.width='4%';
   for(let i=0;i<fs.length;i++){const f=fs[i];$('busytext').textContent=f.name;await wait(20);
@@ -154,7 +154,7 @@ function level(v){pro=v;const s=$('setup');s.classList[v?'add':'remove']('pro');
 // was in der einfachen Ansicht nicht zu sehen ist, aber wirkt
 function extras(){const c=cur.cfg,b=cur.tplOnly?null:suggest(cur.book,cur.si,cur.hi),o=[];if(c.pick)o.push('Teil der Spalte');
   if(c.cols.some(x=>{const y=b?b.cols.find(z=>z.k===x.k):{show:true,sum:x.sum,fmt:x.fmt,hide:x.hide};return x.k!==c.group&&y&&(x.show!==y.show||x.sum!==y.sum||x.fmt!==y.fmt||x.hide!==y.hide)}))o.push('Spalten');
-  if(c.paper!=='auto')o.push('Seitenformat');if(b&&(c.title!==b.title||c.top!==b.top))o.push('Kopf der PDF');if(b&&c.fill!==b.fill)o.push('Zeilen ohne Eintrag');if(b&&(!!c.zero!==!!b.zero||c.hideBy!==b.hideBy))o.push('Summen und leere Spalten');return o}
+  if(c.paper!=='auto')o.push('Seitenformat');if(c.note)o.push('Vermerk für alle PDFs');if(b&&(c.title!==b.title||c.top!==b.top))o.push('Kopf der PDF');if(b&&c.fill!==b.fill)o.push('Zeilen ohne Eintrag');if(b&&(!!c.zero!==!!b.zero||c.hideBy!==b.hideBy))o.push('Summen und leere Spalten');return o}
 function simple(){if(!cur||!cur.cfg)return;const ps=cur.cfg.parts,one=ps.length===1&&ps[0].t==='col';
   opts($('sname'),colsNow.map(c=>[c.k,c.label]).concat(one?[]:[['*','Eigener Aufbau aus den Experten-Einstellungen']]),one?ps[0].k:'*');if(pro){$('prot').textContent='';return}
   const x=extras();$('prot').textContent=x.length?'Hier ist etwas eingestellt, das auch für diese PDFs gilt: '+x.join(', ')+'.':'Für Spaltenauswahl, Teile einer Spalte, Seitenformat und mehr.'}
@@ -197,7 +197,7 @@ function drawTable(){
   drawCfg();
 }
 function drawCfg(){
-  const c=cur.cfg;drawPick();$('sep').value=c.sep;$('top').checked=c.top;$('zero').checked=!!c.zero;$('fill').checked=!!c.fill;$('title').value=c.title;$('hideby').value=c.hideBy;$('paper').value=c.paper;drawSyn();
+  const c=cur.cfg;drawPick();$('sep').value=c.sep;$('top').checked=c.top;$('zero').checked=!!c.zero;$('fill').checked=!!c.fill;$('title').value=c.title;$('hideby').value=c.hideBy;$('paper').value=c.paper;$('note').value=c.note||'';noteInfo();drawSyn();
   drawCols();drawParts();preview();
 }
 // gemerkte Zuordnungen, nur beim Ändern einer Vorlage
@@ -261,7 +261,7 @@ function preview(){
     fill($('nex'),...n.slice(0,4).map(x=>el('li','',x+'.pdf')));$('go').disabled=false}
   catch(e){$('ginfo').textContent='';fill($('nex'));msg('serr',e.message);$('go').disabled=true}
 }
-const rebase=()=>{cur.cfg=suggest(cur.book,cur.si,cur.hi);$('picktxt').value='';exI=0;msg('smiss');drawTable()};
+const rebase=()=>{const {note,noteSave}=cur.cfg;cur.cfg=Object.assign(suggest(cur.book,cur.si,cur.hi),{note,noteSave});$('picktxt').value='';exI=0;msg('smiss');drawTable()};
 $('sheet').addEventListener('change',()=>{cur.si=+$('sheet').value;const i=cur.book.rows(cur.si);if(!i.length){cur.hi=0;msg('serr','Dieses Blatt ist leer.');$('go').disabled=true;fill($('peek'));fill($('cols'));fill($('nex'));$('ginfo').textContent='';opts($('hrow'),[],'');opts($('group'),[],'');return}
   cur.hi=headOf(cur.book,cur.si);rebase()});
 $('hrow').addEventListener('change',()=>{cur.hi=+$('hrow').value;rebase()});
@@ -273,11 +273,23 @@ $('zero').addEventListener('change',()=>{cur.cfg.zero=$('zero').checked});
 $('hideby').addEventListener('change',()=>{cur.cfg.hideBy=$('hideby').value});
 $('paper').addEventListener('change',()=>{cur.cfg.paper=$('paper').value});
 $('title').addEventListener('input',()=>{cur.cfg.title=$('title').value.trim()});
-function tinfo(){const n=$('tname').value.replace(/\s+/g,' ').trim();if(cur&&cur.tplOnly){const own=n.toLowerCase()===cur.old.toLowerCase();$('tinfo').textContent=!n?'Die Vorlage braucht einen Namen.':!own&&store.hasTemplate(n)?`Die Vorlage „${n}“ gibt es schon. Bitte wähle einen anderen Namen.`:own?'':`„${cur.old}“ wird in „${n}“ umbenannt.`;return}$('tinfo').textContent=!n?'Mit einem Namen merkt sich smart attach diese Einstellungen für das nächste Mal. Ohne Namen wird nichts gespeichert.':store.hasTemplate(n)?`Die Vorlage „${n}“ gibt es schon. Sie wird überschrieben.`:`Wird als „${n}“ gespeichert.`}
+/* Vermerk für alle PDFs. Der Schalter steht immer erst auf aus: ein einmaliger Text soll nicht unbemerkt in der Vorlage landen */
+const odd=t=>{const x=unprintable(t);return x.length?`Diese Zeichen kann die PDF nicht darstellen: ${x.slice(0,8).join(' ')}`:''};
+const stored=n=>(store.templates().find(t=>t.name.toLowerCase()===String(n).toLowerCase())||{}).note||'';
+function noteInfo(){
+  const c=cur.cfg,on=!!c.noteSave,n=$('tname').value.replace(/\s+/g,' ').trim(),old=n?stored(n):'';
+  msg('noteodd',odd(c.note));$('notebox').hidden=!!cur.tplOnly;$('notesw').setAttribute('aria-checked',on);$('notelab').textContent='In der Vorlage speichern: '+(on?'an':'aus');
+  $('notetxt').textContent=on?(n?'Der Vermerk gehört ab jetzt zur Vorlage und ist bei jeder Erzeugung schon eingetragen.':'Dafür braucht die Vorlage unten noch einen Namen. Ohne Namen gilt der Vermerk nur für diese eine Erzeugung.')
+    :old&&old===c.note?'Dieser Vermerk steht schon in der Vorlage und bleibt dort.'
+    :'Der Vermerk gilt nur für diese eine Erzeugung. Die Vorlage bleibt unverändert.'+(old?` Dort steht weiterhin: „${old.replace(/\n/g,' ')}“`:'');
+}
+$('note').addEventListener('input',()=>{cur.cfg.note=cleanNote($('note').value);noteInfo()});
+$('notesw').addEventListener('click',()=>{cur.cfg.noteSave=!cur.cfg.noteSave;noteInfo()});
+function tinfo(){if(cur&&cur.cfg)noteInfo();const n=$('tname').value.replace(/\s+/g,' ').trim();if(cur&&cur.tplOnly){const own=n.toLowerCase()===cur.old.toLowerCase();$('tinfo').textContent=!n?'Die Vorlage braucht einen Namen.':!own&&store.hasTemplate(n)?`Die Vorlage „${n}“ gibt es schon. Bitte wähle einen anderen Namen.`:own?'':`„${cur.old}“ wird in „${n}“ umbenannt.`;return}$('tinfo').textContent=!n?'Mit einem Namen merkt sich smart attach diese Einstellungen für das nächste Mal. Ohne Namen wird nichts gespeichert.':store.hasTemplate(n)?`Die Vorlage „${n}“ gibt es schon. Sie wird überschrieben.`:`Wird als „${n}“ gespeichert.`}
 $('tname').addEventListener('input',tinfo);
 /* ---------- Zurück, Abbrechen, Verwerfen ---------- */
 let making=false;
-function home(t){run++;making=false;urls.forEach(u=>URL.revokeObjectURL(u));urls=[];items=[];cur=null;pile=[];fill($('tb'));fill($('tf'));msg('error');msg('libmsg');msg('fresh',t);show('start');top0()}
+function home(t){run++;own.clear();making=false;urls.forEach(u=>URL.revokeObjectURL(u));urls=[];items=[];cur=null;pile=[];fill($('tb'));fill($('tf'));msg('error');msg('libmsg');msg('fresh',t);show('start');top0()}
 // Tutorials: von überall erreichbar, Zurück führt an dieselbe Stelle
 let tutFrom='start',tutY=0;const tuts=()=>{tutFrom=view;tutY=scrollY;show('tut');top0()};$('tutbtn').addEventListener('click',tuts);
 // Maus auf dem Knopf (oder Tab-Taste): die Videos zur aktuellen Seite gleiten auf. Klick: Gesamtübersicht
@@ -289,6 +301,7 @@ $('tutw').addEventListener('keyup',e=>{if(e.key==='Tab')tutOpen(true)});
 $('tutw').addEventListener('focusout',e=>{if(e.relatedTarget&&!$('tutw').contains(e.relatedTarget))tutOpen(false)});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('play').hidden&&$('tutw').classList.contains('open')){if($('tutm').contains(document.activeElement))$('tutbtn').focus();tutOpen(false)}});
 function stepBack(){
+  if(view==='result')flush();
   if(view==='tut'){show(tutFrom);scrollTo(0,tutY);return}
   if(view==='setup'){if(cur.from==='choose'&&cur.again)cur.again();else if(cur.sec&&cur.from!=='result')cur.sec.idx?section(cur.sec.idx-1,cur.sec):(pile=cur.sec.files,drawPile());else if(cur.from==='result'&&cur.prev){Object.assign(cur,cur.prev);show('result')}else if(cur.multi||cur.each)drawPile();else return home();top0()}
   else if(view==='busy'){if(!making)return home('Abgebrochen. Du kannst jetzt eine neue Excel auswählen.');run++;making=false;if(cur.by==='choose'&&cur.again){cur.again();top0()}else openSetup()}
@@ -308,24 +321,57 @@ addEventListener('popstate',()=>{if(!$('play').hidden){unwatch();mark()}else if(
 $('go').addEventListener('click',()=>{
   if(cur.tplOnly)return storeTemplate();
   const n=$('tname').value.replace(/\s+/g,' ').trim();cur.note='';cur.notes=[];
-  if(n){const ok=store.saveTemplate(toTemplate(cur.book,cur.si,cur.hi,cur.cfg,n));cur.tpl=n;library();cur.note=ok?`Vorlage „${n}“ ist gespeichert.`:`Dieser Browser erlaubt kein dauerhaftes Speichern. Sichere die Vorlage „${n}“ auf der Startseite als Datei.`}
+  if(n){const ok=store.saveTemplate(Object.assign(toTemplate(cur.book,cur.si,cur.hi,cur.cfg,n),cur.cfg.noteSave?{}:{note:stored(n)}));cur.cfg.noteSave=false;cur.tpl=n;library();cur.note=ok?`Vorlage „${n}“ ist gespeichert.`:`Dieser Browser erlaubt kein dauerhaftes Speichern. Sichere die Vorlage „${n}“ auf der Startseite als Datei.`}
   create()});
-function edit(){if(cur.sec){const S=cur.sec;section(0,S);cur.from='result';cur.prev=null;return}
+function edit(){flush();if(cur.sec){const S=cur.sec;section(0,S);cur.from='result';cur.prev=null;return}
   cur.prev={cfg:JSON.parse(JSON.stringify(cur.cfg)),si:cur.si,hi:cur.hi,tpl:cur.tpl};cur.from='result';cur.miss=[];openSetup()}
 $('edit').addEventListener('click',edit);
+/* ---------- Vermerke je PDF ---------- */
+// own: eigene Vermerke, solange dieselben Dateien offen sind. Überstehen „Einstellungen ändern“. Schlüssel: Aufteilung und Wert
+const own=new Map();
+const noteFor=(key,all)=>own.has(key)?own.get(key).text:all;
+// Vermerke, zu denen es nach einer anderen Aufteilung keine PDF gibt, nicht still verschwinden lassen
+const lost=out=>{const x=[...own].filter(([k,v])=>v.text&&!out.some(g=>g.key===k)).map(([,v])=>`„${v.name}“`);
+  return x.length?[`${x.length===1?'Der Vermerk':'Die Vermerke'} für ${x.slice(0,5).join(', ')}${x.length>5?' …':''} ${x.length===1?'passt':'passen'} zu keiner dieser PDFs. ${x.length===1?'Er bleibt':'Sie bleiben'} gemerkt, falls du die Aufteilung zurückstellst.`]:[]};
+function setNote(g,text){
+  const all=cur.a.note,t=cleanNote(text);if(t===all)own.delete(g.key);else own.set(g.key,{name:g.name,text:t});
+  if(t!==g.note){g.pdf=g.make(t);g.note=t;g.view.href=url(g.pdf,'application/pdf')}
+  drawNote(g);
+}
+function drawNote(g){
+  const t=g.note,x=g.noteLine;x.hidden=!t;x.title=t;x.textContent=t?(own.has(g.key)?'Vermerk: ':cur.a.noteTpl?'Vermerk aus der Vorlage: ':'Vermerk für alle PDFs: ')+t.replace(/\n/g,' '):'';
+  const b=g.noteBtn;b.className=t?'sb on':'sb';b.firstChild.firstChild.setAttribute('href',t?'#i-edit':'#i-add');b.lastChild.textContent=t?'Vermerk ändern':'Vermerk hinzufügen';b.setAttribute('aria-label',(t?'Vermerk ändern für ':'Vermerk hinzufügen für ')+g.name);
+}
+function closeNote(g,focus){if(!g.editor)return;g.editor.parentNode.removeChild(g.editor);g.editor=null;g.noteBtn.setAttribute('aria-expanded',false);if(focus)g.noteBtn.focus()}
+function openNote(g,i,tr){
+  if(g.editor)return closeNote(g,true);
+  const all=cur.a.note,src=cur.a.noteTpl?'aus der Vorlage':'für alle PDFs',row=el('tr','memo'),td=el('td'),box=el('div','mbox'),l=el('label','lab',`Vermerk für ${names()[i]}.pdf`),t=el('textarea'),info=el('p','tiny'),bad=el('p','tiny bad'),acts=el('div','acts');
+  td.colSpan=tr.children.length;t.rows=3;t.maxLength=500;t.value=g.note;t.placeholder='Text eingeben, um ihn nur unter diese PDF zu setzen';
+  const say=()=>{const v=cleanNote(t.value);bad.textContent=odd(v);bad.hidden=!bad.textContent;
+    info.textContent=v!==all?'Gilt nur für diese PDF. Bleibt auch erhalten, wenn du „Einstellungen ändern“ nutzt.':all?`Vorausgefüllt mit dem Vermerk ${src}. Änderungen gelten nur für diese PDF.`:'Es gibt noch keinen Vermerk. Was du hier einträgst, gilt nur für diese PDF.'};
+  t.addEventListener('input',say);say();
+  g.commit=focus=>{const v=t.value;closeNote(g,focus);setNote(g,v)};
+  put(acts,sb('ok','Übernehmen und PDF neu erstellen',()=>g.commit(true)));acts.firstChild.className='sb on';
+  if(all&&own.has(g.key))put(acts,sb('rst',`Vermerk ${src} nehmen`,()=>{closeNote(g,true);setNote(g,all)}));
+  put(acts,sb('x','Abbrechen',()=>closeNote(g,true)));
+  row.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing){e.stopPropagation();closeNote(g,true)}});
+  put(l,t);put(row,put(td,put(box,l,info,bad,acts)));tr.parentNode.insertBefore(row,tr.nextSibling);g.editor=row;g.noteBtn.setAttribute('aria-expanded',true);t.focus();
+}
+// noch offene Felder übernehmen, damit beim Speichern kein getippter Text fehlt
+function flush(){items.forEach(g=>{if(g.editor)g.commit()})}
 /* ---------- PDFs erstellen ---------- */
 async function create(){
   if(cur.each&&!cur.tplOnly){const t=asTpl(cur.book,cur.si,cur.hi,cur.cfg,'x'),miss=[];
-    const parts=cur.each.map((f,j)=>{if(!j)return{book:cur.book,si:cur.si,hi:cur.hi,cfg:cur.cfg,tpl:'',file:f.name,notes:cur.notes.slice()};
+    const parts=cur.each.map((f,j)=>{if(!j)return{book:cur.book,si:cur.si,hi:cur.hi,cfg:cur.cfg,tpl:'',file:f.name,size:f.size,notes:cur.notes.slice()};
       const m=match(f.book,t);if(!m.known){miss.push(f.name);return null}const r=applyTemplate(f.book,t,m.si,m.hi);
-      return{book:f.book,si:m.si,hi:m.hi,cfg:r.cfg,tpl:'',file:f.name,notes:r.notes.concat(m.missing.length?[`Es fehlt: ${m.missing.map(k=>`„${k}“`).join(', ')}.`]:[])}}).filter(Boolean);
+      return{book:f.book,si:m.si,hi:m.hi,cfg:r.cfg,tpl:'',file:f.name,size:f.size,notes:r.notes.concat(m.missing.length?[`Es fehlt: ${m.missing.map(k=>`„${k}“`).join(', ')}.`]:[])}}).filter(Boolean);
     cur.skip=miss;return sections({files:cur.each,parts},'each')}
   if(cur.sec){const S=cur.sec;S.parts[S.idx]={book:cur.book,si:cur.si,hi:cur.hi,cfg:JSON.parse(JSON.stringify(cur.cfg)),tpl:cur.tpl,file:cur.file,notes:cur.notes.concat(cur.gap||[])};if(S.idx<S.files.length-1)return section(S.idx+1,S);return sections(S)}
   const my=++run;cur.by=view==='align'?'choose':view;making=true;$('busyh').textContent='PDFs werden erstellt';$('busytext').textContent='';$('bar').style.width='2%';show('busy');top0();await wait();
   try{
-    const a=calc(),out=[];a.warn=(cur.gap||[]).concat(cur.notes,a.warn);
-    for(const g of a.list){if(my!==run)return;$('busytext').textContent=`PDF ${out.length+1} von ${a.list.length}`;$('bar').style.width=100*out.length/a.list.length+'%';await wait();out.push(Object.assign({},g,{pdf:makePdf(a,g)}))}
-    if(my!==run)return;
+    const a=calc(),out=[];a.note=cur.cfg.note||'';a.noteTpl=!!a.note&&!!cur.tpl&&stored(cur.tpl)===a.note;a.warn=(cur.gap||[]).concat(cur.notes,a.warn);
+    for(const g of a.list){if(my!==run)return;$('busytext').textContent=`PDF ${out.length+1} von ${a.list.length}`;$('bar').style.width=100*out.length/a.list.length+'%';await wait();const key=cur.cfg.group+'|'+g.name,note=noteFor(key,a.note),make=t=>makePdf(a,g,t);out.push(Object.assign({},g,{key,note,make,pdf:make(note)}))}
+    if(my!==run)return;a.warn=lost(out).concat(a.warn);
     if(a.tiny)a.warn.push('Die Tabelle ist für eine DIN-A4-Seite sehr breit, die Schrift ist dadurch kleiner als 7 Punkt. Blende über „Einstellungen ändern“ in den Experten-Einstellungen Spalten aus.');
     if(a.topCut)a.warn.push('Die Angaben oberhalb der Tabelle waren zu lang und sind in den PDFs gekürzt.');
     urls.forEach(u=>URL.revokeObjectURL(u));urls=[];cur.a=a;msg('saved',cur.note);cur.note='';making=false;render(a,out,cur.label);show('result');top0();
@@ -336,13 +382,15 @@ async function sections(S,mode){const each=mode==='each';
   const my=++run;cur.by='setup';making=true;$('busyh').textContent='PDFs werden erstellt';$('busytext').textContent='';$('bar').style.width='2%';show('busy');top0();await wait();
   try{
     const As=S.parts.map(p=>{const a=analyse(p.book,p.si,p.hi,p.cfg,{file:p.file});a.sec=p.tpl||p.file.replace(/\.[^.]+$/,'');a.src=p;return a});
-    const key=x=>x.toLowerCase(),G=new Map();As.forEach((a,j)=>a.list.forEach(g=>{const k=(each?j+'|':'')+key(g.name);if(!G.has(k))G.set(k,[]);G.get(k).push({a,g})}));
+    const key0=x=>x.toLowerCase(),G=new Map();As.forEach((a,j)=>a.list.forEach(g=>{const k=(each?j+'|':'')+key0(g.name);if(!G.has(k))G.set(k,[]);G.get(k).push({a,g})}));
     const L=[],C=[];As.forEach(a=>a.sumCols.forEach(i=>{const l=a.label(i);if(!L.some(x=>sameCol(x,l))){L.push(l);C.push(a.cur[i])}}));
+    // je Datei kann ein eigener Vermerk eingestellt sein, unter jeder PDF stehen alle
+    const all=Array.from(new Set(S.parts.map(p=>p.cfg.note).filter(Boolean))).join('\n');
     const out=[],list=[...G.values()];if(!each)list.sort((x,y)=>x[0].g.name.localeCompare(y[0].g.name,'de',{numeric:true}));
     for(const items of list){if(my!==run)return;$('busytext').textContent=`PDF ${out.length+1} von ${list.length}`;$('bar').style.width=100*out.length/list.length+'%';await wait();
-      const f=items[0].g,pdf=makeDoc(items.map(x=>({full:x.a,g0:x.g,title:As.length>1&&!each?x.a.sec:''})));
+      const f=items[0].g,src=items[0].a.src,key=(each?src.file+'|'+src.size:'')+'|'+(each?f.name:key0(f.name)),note=noteFor(key,all),make=t=>makeDoc(items.map(x=>({full:x.a,g0:x.g,title:As.length>1&&!each?x.a.sec:''})),t),pdf=make(note);
       const sums={};L.forEach((l,j)=>{let v=0,has=false;items.forEach(({a,g})=>a.sumCols.forEach(i=>{if(sameCol(a.label(i),l)){v+=g.sums[i];has=true}}));if(has)sums[j]=Math.round(v*100)/100});
-      out.push({name:f.name,base:f.base,from:f.from,shared:f.shared,project:each?items[0].a.src.file:'',rows:[].concat(...items.map(x=>x.g.rows)),sums,info:f.info,pdf})}
+      out.push({name:f.name,base:f.base,from:f.from,shared:f.shared,project:each?items[0].a.src.file:'',rows:[].concat(...items.map(x=>x.g.rows)),sums,info:f.info,key,note,make,pdf})}
     if(each){const c={};out.forEach(g=>{const k=g.base.toLowerCase();c[k]=(c[k]||0)+1});out.forEach(g=>{if(c[g.base.toLowerCase()]>1){g.base=safeName(g.base+'_'+g.project.replace(/\.[^.]+$/,''));g.shared=true}})}
     if(my!==run)return;
     const total=Object.fromEntries(L.map((_,j)=>[j,Math.round(out.reduce((v,g)=>v+(g.sums[j]||0),0)*100)/100]));
@@ -350,12 +398,12 @@ async function sections(S,mode){const each=mode==='each';
     As.forEach(a=>{if(a.check.state==='diff')a.check.diff.forEach(d=>diff.push({i:L.findIndex(x=>sameCol(x,a.label(d.i))),want:d.want,have:d.have,src:a.sec}))});
     const okN=chk.filter(c=>c.state!=='none').length;
     const Z=L.map(l=>As.every(a=>a.sumCols.every(i=>!sameCol(a.label(i),l)||a.int[i])));
-    const A={int:Z,subOk:As.reduce((v,a)=>v+a.subOk,0),subDiff:As.some(a=>a.subDiff),sheet:'',heads:L,label:j=>L[j],cur:C,group:As[0].group,nameHead:'Datei',onlyGroup:!each,list:out,sumCols:L.map((_,j)=>j),total,zero:As[0].zero,count:As.reduce((v,a)=>v+a.count,0),
+    const A={note:all,noteTpl:false,int:Z,subOk:As.reduce((v,a)=>v+a.subOk,0),subDiff:As.some(a=>a.subDiff),sheet:'',heads:L,label:j=>L[j],cur:C,group:As[0].group,nameHead:'Datei',onlyGroup:!each,list:out,sumCols:L.map((_,j)=>j),total,zero:As[0].zero,count:As.reduce((v,a)=>v+a.count,0),
       warn:[].concat(...S.parts.map((p,j)=>p.notes.map(t=>pre(As[j],t))),...As.map(a=>a.warn.map(t=>pre(a,t)))),skipped:[].concat(...As.map(a=>a.skipped.map(x=>[`${x[0]} in „${a.src.file}“`,x[1]]))),
       check:okN?{state:diff.length?'diff':'ok',diff,open:[],files:okN,without:As.filter(a=>a.check.state==='none').map(a=>a.sec),part:chk.some(c=>c.part)}:{state:'none'}};
     if(As.some(a=>a.tiny))A.warn.push('Eine Tabelle ist für eine DIN-A4-Seite sehr breit, die Schrift ist dadurch kleiner als 7 Punkt. Blende über „Einstellungen ändern“ in den Experten-Einstellungen Spalten aus.');
     if(As.some(a=>!a.list.length))A.warn.push('Eine Datei hat keine Positionen.');
-    if(each&&cur.skip&&cur.skip.length)A.warn.unshift(`Nicht verarbeitet, weil die Spalten nicht passen: ${cur.skip.map(x=>`„${x}“`).join(', ')}.`);
+    A.warn=lost(out).concat(A.warn);if(each&&cur.skip&&cur.skip.length)A.warn.unshift(`Nicht verarbeitet, weil die Spalten nicht passen: ${cur.skip.map(x=>`„${x}“`).join(', ')}.`);
     if(!each)cur.label=`${S.files.length} Dateien als Abschnitte: ${S.files.map(x=>x.name).join(', ')}`;
     urls.forEach(u=>URL.revokeObjectURL(u));urls=[];cur.a=A;msg('saved',cur.note);cur.note='';making=false;render(A,out,cur.label);show('result');top0();
   }catch(e){if(my!==run)return;making=false;console.error(e);openSetup();msg('serr',e&&e.message?e.message:'Die PDFs konnten nicht erstellt werden.')}
@@ -394,11 +442,11 @@ function render(a,out,name){
     g.input.addEventListener('blur',()=>{g.input.value=safeName(g.input.value)||g.base;refresh()});
     g.input.addEventListener('keydown',e=>{const d=e.key==='Enter'||e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;if(!d||e.isComposing)return;e.preventDefault();const x=out[i+d];if(x){x.input.focus();x.input.select()}else g.input.blur()});
     put(box,g.input,el('span','ext','.pdf'));const gone=g.info.gone.map(l=>`„${l}“`);
-    put(f,box,g.hint,g.reset,el('span','hint lay',(g.info.quer?'Querformat':'Hochformat')+(gone.length?` · ausgeblendet: ${gone.join(', ')}`:'')));
+    put(f,box,g.hint,g.reset,el('span','hint lay',(g.info.quer?'Querformat':'Hochformat')+(gone.length?` · ausgeblendet: ${gone.join(', ')}`:'')),g.noteLine=el('span','hint nt'));
     const d=el('td','act');put(tr,f,d,el('td','com',g.name),...(a.onlyGroup?[]:[el('td','proj',g.project||'–')]),el('td','n',g.rows.length));
     for(const k of a.sumCols)tr.appendChild(el('td','n',g.sums[k]==null?'–':fmtSum(a,k,g.sums[k])));
-    const v=put(el('a','sb'),icon('#i-eye'),el('span','','Ansehen')),s=sb('sav','Speichern',()=>{if(!sure())return;save(g.pdf,'application/pdf',names()[i]+'.pdf');issued([g])},'PDF für '+g.name+' speichern');v.href=url(g.pdf,'application/pdf');v.target='_blank';v.rel='noopener';v.setAttribute('aria-label','PDF für '+g.name+' ansehen');
-    put(d,put(el('div','acts'),v,s));return tr}));
+    const v=put(el('a','sb'),icon('#i-eye'),el('span','','Ansehen')),s=sb('sav','Speichern',()=>{flush();if(!sure())return;save(g.pdf,'application/pdf',names()[i]+'.pdf');issued([g])},'PDF für '+g.name+' speichern');v.href=url(g.pdf,'application/pdf');v.target='_blank';v.rel='noopener';v.setAttribute('aria-label','PDF für '+g.name+' ansehen');
+    g.view=v;v.addEventListener('click',flush);g.noteBtn=sb('add','',()=>openNote(g,i,tr));g.noteBtn.setAttribute('aria-expanded',false);drawNote(g);put(d,put(el('div','acts'),v,s,g.noteBtn));return tr}));
   const ft=el('tr');put(ft,el('td','','Alle'),el('td'),el('td'),...(a.onlyGroup?[]:[el('td')]),el('td','n',out.reduce((s,g)=>s+g.rows.length,0)),...a.sumCols.map(i=>el('td','n',fmtSum(a,i,a.total[i]))));fill($('tf'),ft);
   const nz=a.zero?0:out.filter(g=>a.sumCols.some(i=>g.sums[i]===0&&!g.info.gone.includes(a.label(i)))).length;$('zinfo').hidden=!nz;$('zinfo').textContent=nz?`In ${nz===1?'1 PDF':nz+' PDFs'} ergeben einzelne Summen 0. Sie werden dort nicht gedruckt. Ändern kannst du das unter „Einstellungen ändern“ in den Experten-Einstellungen bei „Spalten“.`:'';
   refresh();
@@ -413,8 +461,8 @@ function overview(n){const a=cur.a,q=v=>{let s=String(v);if(/^[=+\-@\t\r]/.test(
     ...items.map((g,i)=>[n[i]+'.pdf',g.name,g.rows.length,...a.sumCols.map(k=>num(k,g.sums[k])),'']),
     ['Alle','',items.reduce((v,g)=>v+g.rows.length,0),...a.sumCols.map(k=>num(k,a.total[k])),'']];
   return new TextEncoder().encode('\ufeff'+rows.map(r=>r.map(q).join(';')).join('\r\n')+'\r\n')}
-$('zip').addEventListener('click',()=>{if(!sure())return;const n=names();save(makeZip(items.map((g,i)=>({file:n[i]+'.pdf',pdf:g.pdf})).concat({file:'_Übersicht.csv',pdf:overview(n)})),'application/zip',zipName);issued(items)});
-$('each').addEventListener('click',async()=>{if(!sure())return;const b=$('each'),n=names(),my=run;b.disabled=true;for(let i=0;i<items.length&&my===run;i++){save(items[i].pdf,'application/pdf',n[i]+'.pdf');issued([items[i]]);await wait(400)}b.disabled=false});
+$('zip').addEventListener('click',()=>{flush();if(!sure())return;const n=names();save(makeZip(items.map((g,i)=>({file:n[i]+'.pdf',pdf:g.pdf})).concat({file:'_Übersicht.csv',pdf:overview(n)})),'application/zip',zipName);issued(items)});
+$('each').addEventListener('click',async()=>{flush();if(!sure())return;const b=$('each'),n=names(),my=run;b.disabled=true;for(let i=0;i<items.length&&my===run;i++){save(items[i].pdf,'application/pdf',n[i]+'.pdf');issued([items[i]]);await wait(400)}b.disabled=false});
 const inp=$('file');inp.addEventListener('change',()=>{const f=Array.from(inp.files);inp.value='';handle(f)});
 let depth=0;const drag=v=>document.body.classList[v?'add':'remove']('drag');
 addEventListener('dragenter',e=>{e.preventDefault();depth++;drag(true)});addEventListener('dragleave',()=>{if(--depth<=0){depth=0;drag(false)}});

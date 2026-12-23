@@ -74,6 +74,12 @@ export const toNum=v=>{
   return /^-?\d*\.?\d+$/.test(s)?+s:NaN};
 const r2=x=>Math.round((x+Number.EPSILON*Math.sign(x))*1e6/1e4)/100;
 
+/* ---------- Vermerke ---------- */
+export const NOTE_MAX=500;
+export const cleanNote=t=>typeof t!=='string'?'':(t.normalize?t.normalize('NFC'):t).replace(/\r\n?/g,'\n').replace(/\t/g,' ').replace(/[\x00-\x09\x0b-\x1f\x7f]/g,'').replace(/ +$/gm,'').trim().slice(0,NOTE_MAX).trim();
+// Zeichen, die in der eingebetteten Schrift fehlen (Zeichenvorrat siehe build4.js)
+export const unprintable=t=>uniq(Array.from(cleanNote(t)).filter(c=>!/[\n\x20-\x7e\u00a0-\u024f\u0370-\u03ff\u0400-\u045f\u2010-\u2044\u20ac\u2122\u2190-\u2193\u2200-\u2265]/.test(c)));
+
 /* ---------- Dateinamen ---------- */
 const INTERN=/(^|[\s,;:+&\/()_-])(?:(?:ein|aus|um|zwischen)?lager(?:ung|n)?|verpackung(?:en)?)(?=$|[\s,;:+&\/()_.-])/gi;
 const TRIM=/^[\s,;:+&\/_.-]+|[\s,;:+&\/_.-]+$/g;
@@ -154,7 +160,7 @@ export function suggest(book,si,hi){
   const p=find(/^proje[ck]t/i);
   const above=book.rows(si).slice(0,hi).some(r=>r.cells.some(Boolean));
   return{v:1,sheet:book.sheets[si].name,row:book.rows(si)[hi]?book.rows(si)[hi].n:1,group:g?g.k:'',cols:cols.map(c=>{const s=c.inHead;return{k:c.k,show:s,sum:auto(c)&&s,fmt:'auto',hide:'zero'}}),
-    parts:[p?{t:'col',k:p.k,m:'nr'}:{t:'col',k:g?g.k:'',m:'all'}],sep:'_',top:true,zero:false,title:above?'':'Rechnungsanlage',hideBy:'pdf',paper:'auto',syn:[],fill:sub>=2,pick:null};
+    parts:[p?{t:'col',k:p.k,m:'nr'}:{t:'col',k:g?g.k:'',m:'all'}],sep:'_',top:true,zero:false,title:above?'':'Rechnungsanlage',hideBy:'pdf',paper:'auto',note:'',noteSave:false,syn:[],fill:sub>=2,pick:null};
 }
 /* ---------- Teil einer Spalte ---------- */
 // die Bestellnummer steckt zum Beispiel in der Kolli-Nr. Die Regel wird an einem markierten Beispiel gelernt
@@ -247,12 +253,12 @@ export function applyTemplate(book,t,si,hi){
   if(gone.length)notes.push(`Spalten aus der Vorlage, die in dieser Datei fehlen: ${gone.map(c=>`„${c.h||c.k}“`).join(', ')}.`);
   const has=k=>cols.some(c=>c.k===k);
   const parts=t.parts.filter(p=>p.t!=='col'||has(p.k)).map(p=>({...p}));
-  return{cfg:{...base,group:has(t.group)?t.group:base.group,sep:t.sep,top:t.top,zero:!!t.zero,title:t.title,pick:has(t.group)&&t.pick||null,fill:!!t.fill,hideBy:t.hideBy,paper:t.paper,syn:(t.syn||[]).slice(),parts:parts.length?parts:base.parts,
+  return{cfg:{...base,group:has(t.group)?t.group:base.group,sep:t.sep,top:t.top,zero:!!t.zero,title:t.title,pick:has(t.group)&&t.pick||null,fill:!!t.fill,hideBy:t.hideBy,paper:t.paper,note:t.note||'',syn:(t.syn||[]).slice(),parts:parts.length?parts:base.parts,
     cols:cols.map(c=>{const x=by(c.k);return x?{k:c.k,show:x.show,sum:x.sum&&c.num,fmt:x.fmt,hide:x.hide}:{k:c.k,show:false,sum:false,fmt:'auto',hide:'zero'}})},notes};
 }
 export function toTemplate(book,si,hi,cfg,name){
   const cols=columns(book,si,hi);
-  return{v:1,name,sheet:book.sheets[si].name,group:cfg.group,sep:cfg.sep,top:cfg.top,zero:!!cfg.zero,title:cfg.title,pick:cfg.pick||null,fill:!!cfg.fill,hideBy:cfg.hideBy,paper:cfg.paper,syn:(cfg.syn||[]).slice(),parts:cfg.parts.map(p=>({...p})),cols:cfg.cols.map(c=>({...c,h:cols.find(x=>x.k===c.k).label}))};
+  return{v:1,name,sheet:book.sheets[si].name,group:cfg.group,sep:cfg.sep,top:cfg.top,zero:!!cfg.zero,title:cfg.title,pick:cfg.pick||null,fill:!!cfg.fill,hideBy:cfg.hideBy,paper:cfg.paper,note:cfg.note||'',syn:(cfg.syn||[]).slice(),parts:cfg.parts.map(p=>({...p})),cols:cfg.cols.map(c=>({...c,h:cols.find(x=>x.k===c.k).label}))};
 }
 /* prüft Vorlagen aus Dateien oder dem Browserspeicher */
 const okPick=r=>{const I=(x,m)=>Number.isInteger(x)&&x>=0&&x<m;if(!r||typeof r!=='object')return null;const f=r.from==='end'?'end':'start';
@@ -265,7 +271,7 @@ export function cleanTemplate(t){
   const syn=(Array.isArray(t.syn)?t.syn:[]).slice(0,200).filter(x=>x&&S(x.from)&&typeof x.to==='string').map(x=>({from:S(x.from),to:S(x.to)}));
   const parts=t.parts.slice(0,8).map(p=>!p?null:p.t==='col'&&S(p.k)?{t:'col',k:S(p.k),m:p.m==='nr'?'nr':'all'}:p.t==='text'?{t:'text',x:S(p.x,80)}:p.t==='file'||p.t==='date'?{t:p.t}:null).filter(Boolean);
   if(!cols.length||!parts.length)return null;
-  return{v:1,name:clean(S(t.name,60)),sheet:S(t.sheet),group:S(t.group),sep:['_','-',' ',' - ',''].includes(t.sep)?t.sep:'_',top:t.top!==false,zero:t.zero===true,title:S(t.title,80),pick:okPick(t.pick),fill:t.fill===true,hideBy:t.hideBy==='file'?'file':'pdf',paper:['auto','hoch'].includes(t.paper)?t.paper:'quer',syn,parts,cols};
+  return{v:1,name:clean(S(t.name,60)),sheet:S(t.sheet),group:S(t.group),sep:['_','-',' ',' - ',''].includes(t.sep)?t.sep:'_',top:t.top!==false,zero:t.zero===true,title:S(t.title,80),pick:okPick(t.pick),fill:t.fill===true,hideBy:t.hideBy==='file'?'file':'pdf',paper:['auto','hoch'].includes(t.paper)?t.paper:'quer',note:cleanNote(t.note),syn,parts,cols};
 }
 /* ---------- Auswertung ---------- */
 export function analyse(book,si,hi,cfg,info){
@@ -408,9 +414,9 @@ function fit(p,use){
   {const extra=(use-S(w))/n;if(extra>0)w=w.map(x=>x+extra)}
   return{fs,w};
 }
-export const makePdf=(full,g0)=>makeDoc([{full,g0}]);
-/* parts: eine oder mehrere Tabellen untereinander, jede mit eigener Überschrift (title) und Summe */
-export function makeDoc(parts){
+export const makePdf=(full,g0,note)=>makeDoc([{full,g0}],note);
+/* parts: eine oder mehrere Tabellen untereinander, jede mit eigener Überschrift (title) und Summe. note: Vermerk am Ende */
+export function makeDoc(parts,note){
   if(!ruler)ruler=fonts(new jsPDF({unit:'pt',format:'a4'}));
   const P=parts.map(x=>Object.assign(prep(x.full,x.g0),{title:x.title})),a=P[0].a,g=P[0].g,mx=16,paper=P[0].full.paper;
   // Hochformat, wenn alle Spalten in normaler Schrift nebeneinander passen, sonst Querformat
@@ -458,7 +464,15 @@ export function makeDoc(parts){
   if(P.length>1){const t=new Map();P.forEach(p=>p.a.sumCols.forEach(i=>{const l=canon(p.a.heads[i]);if(!t.has(l))t.set(l,{v:0,n:0,c:p.a.cur[i],h:p.a.heads[i]});const x=t.get(l);x.v=r2(x.v+p.g.sums[i]);x.n++;if(!p.a.int[i])x.dec=2}));
     const lines=[...t].filter(([,x])=>x.n>1);
     if(lines.length){room(20+lines.length*15);doc.setDrawColor(0);doc.setLineWidth(0.8);doc.line(mx,y-8,W-mx,y-8);doc.setFont('A','bold');doc.setFontSize(10);doc.text('Gesamtsumme',mx,y+6);
-      lines.forEach(([l,x],j)=>{doc.text(`${x.h}: ${de(x.v,x.dec||0,2)}${x.c?' '+x.c:''}`,W-mx,y+6+j*15,{align:'right'})})}}
+      lines.forEach(([l,x],j)=>{doc.text(`${x.h}: ${de(x.v,x.dec||0,2)}${x.c?' '+x.c:''}`,W-mx,y+6+j*15,{align:'right'})});y+=lines.length*15+18}}
+  // Vermerk: Kasten unter der letzten Summe. Passt er nicht mehr auf die Seite, steht er ganz auf der nächsten
+  if(note){const LH=12,edge=18+LH,bottom=H-34;doc.setFont('A','normal');doc.setFontSize(9);
+    let rest=[].concat(...note.split('\n').map(l=>l?doc.splitTextToSize(l,use-24):['']));y-=10;
+    if(y+edge+rest.length*LH>bottom){doc.addPage();y=topY;header()}
+    while(rest.length){const part=rest.splice(0,Math.max(1,Math.floor((bottom-y-edge)/LH))),h=edge+part.length*LH-2;
+      doc.setDrawColor(150);doc.setLineWidth(0.6);doc.roundedRect(mx,y,use,h,3,3,'S');doc.setTextColor(0);doc.setFontSize(9);
+      doc.setFont('A','bold');doc.text('Besondere Vermerke',mx+12,y+17);doc.setFont('A','normal');part.forEach((l,j)=>doc.text(l,mx+12,y+17+LH*(j+1)+1));
+      if(rest.length){doc.addPage();y=topY;header()}}}
   const pc=doc.getNumberOfPages();
   for(let p=1;p<=pc;p++){doc.setPage(p);doc.setFont('A','normal');doc.setFontSize(7.5);doc.setTextColor(0);doc.text(`Seite ${p} von ${pc}`,W/2,H-16,{align:'center'})}
   return new Uint8Array(doc.output('arraybuffer'));
