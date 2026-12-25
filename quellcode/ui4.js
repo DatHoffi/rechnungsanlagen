@@ -22,18 +22,11 @@ const msg=(id,t)=>{$(id).textContent=t||'';$(id).hidden=!t};
 const top0=()=>scrollTo(0,0);
 // cur: die geladene Datei mit Blatt, Kopfzeile, Einstellungen und Ergebnis
 let cur=null;
-/* ---------- Zähler: nur eine nette Zahl am Rand ---------- */
-const CHEER=[['Wow, schon ',' Anhänge in smart attach erzeugt!'],['Läuft! Schon ',' Anhänge aus smart attach.'],['Schon ',' Anhänge in smart attach. Nicht schlecht!']][Math.floor(Math.random()*3)];
-let seen=null,timer=0,tick=0;
-function counter(ms){if(!store.TEAM)return;clearTimeout(timer);timer=setTimeout(async()=>{const n=await store.team();if(n!=null)cheer(n)},ms||0)}
-function cheer(n){const c=n===0?['Noch kein Anhang erzeugt. Wer macht den ersten?','']:n===1?['Wow, der erste Anhang ist da!','']:CHEER,b=$('cn'),put=x=>{b.textContent=x.toLocaleString('de-DE')};
-  $('ca').textContent=c[0];$('cz').textContent=c[1];b.hidden=n<2;$('cnt').hidden=false;
-  const from=seen==null?n:seen;seen=n;clearInterval(tick);if(n<=from){put(n);return}
-  const el=$('cnt');el.classList.remove('hop');void el.offsetWidth;el.classList.add('hop');
-  if(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches){put(n);return}
-  let i=0;tick=setInterval(()=>{i++;put(Math.round(from+(n-from)*i/20));if(i>=20)clearInterval(tick)},35)}
+/* ---------- Zähler: die eigene Anzahl in diesem Browser ---------- */
+function counter(){const n=store.made();if(!n)return;
+  $('ca').textContent=n===1?'Du hast hier deinen ersten Anhang erzeugt.':'Du hast hier schon ';$('cn').textContent=n===1?'':n.toLocaleString('de-DE');$('cz').textContent=n===1?'':' Anhänge erzeugt.';$('cn').hidden=n===1;$('cnt').hidden=false}
 // jeder Anhang zählt je hochgeladener Datei einmal, auch wenn er mehrfach gespeichert wird
-function issued(gs){const f=gs.filter(g=>!cur.done['$'+g.name]);f.forEach(g=>{cur.done['$'+g.name]=1});if(f.length){store.count(f.length);counter(600)}}
+function issued(gs){const f=gs.filter(g=>!cur.done['$'+g.name]);f.forEach(g=>{cur.done['$'+g.name]=1});if(f.length){store.count(f.length);counter()}}
 /* ---------- Vorlagen auf der Startseite ---------- */
 const describe=t=>{const h=k=>(t.cols.find(c=>c.k===k)||{}).h||k;return`Eine PDF je „${h(t.group)}“, Dateiname aus ${t.parts.map(p=>p.t==='col'?`„${h(p.k)}“`:p.t==='text'?`Text „${p.x}“`:p.t==='file'?'Excel-Name':'Datum').join(' + ')}`};
 function library(){

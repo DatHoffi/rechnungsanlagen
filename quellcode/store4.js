@@ -25,20 +25,10 @@ export function importTemplates(txt){
   if(!added&&!known)throw new Error('Die Datei enthält keine lesbaren Vorlagen.');
   return{added,known,stored:added?put(KT,sorted(all)):true};
 }
-/* Anhang-Zähler: gesendet wird nur eine Anzahl. Auf dem Gerät wird dafür nichts gespeichert. */
-export const TEAM=__TEAM__;
-let open=0,busy=false;
-try{const p=JSON.parse(localStorage.getItem('smartattach.offen'));if(Array.isArray(p))open=Math.max(0,Math.floor(+p[1])||0);localStorage.removeItem('smartattach.offen');localStorage.removeItem('smartattach.zaehler')}catch(e){}
-export const count=n=>{if(TEAM)open+=n};
-export async function team(){
-  if(!TEAM||busy)return null;busy=true;let t=0;
-  const p=Math.min(5000,open);open-=p;let ok=false;
-  try{const ctl=new AbortController();t=setTimeout(()=>ctl.abort(),8000);
-    const r=await fetch(TEAM,Object.assign({signal:ctl.signal,credentials:'omit',cache:'no-store'},p?{method:'POST',body:'0,'+p,keepalive:true}:{}));
-    if(!r.ok)return null;ok=true;const d=await r.json(),n=d&&d.all&&d.all[1];return Number.isFinite(n)&&n>=0?n:null}
-  catch(e){return null}finally{clearTimeout(t);busy=false;if(!ok)open+=p}
-}
+/* Anhang-Zähler: nur die eigene Anzahl, nur in diesem Browser, nichts geht ins Netz */
+const KN='smartattach.anzahl';
+let seen=0;
+try{localStorage.removeItem('smartattach.offen');localStorage.removeItem('smartattach.zaehler')}catch(e){}
+export const made=()=>Math.max(seen,Math.floor(+get(KN))||0);
+export const count=n=>{seen=made()+n;put(KN,seen)};
 export const onChange=f=>addEventListener('storage',e=>{if(!e.key||e.key===KT)f()});
-
-// wer gleich nach dem Speichern schließt, wird trotzdem mitgezählt
-addEventListener('pagehide',()=>{if(TEAM&&open>0)try{if(navigator.sendBeacon(TEAM,'0,'+Math.min(5000,open)))open=0}catch(e){}});
